@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>YouTube Watch List</title>
+<style>
+  :root { color-scheme: dark; --bg:#0f0f0f; --panel:#1a1a1a; --line:#2c2c2c; --text:#eee; --dim:#9a9a9a; --accent:#3ea6ff; --ok:#3fb950; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.4 system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; align-items:center; gap:12px; padding:10px 16px; border-bottom:1px solid var(--line); }
+  header h1 { font-size:18px; margin:0; flex:1; }
+  button { background:#2a2a2a; color:var(--text); border:1px solid #3a3a3a; border-radius:6px; padding:6px 10px; cursor:pointer; font:inherit; }
+  button:hover { background:#353535; }
+  button.primary { background:var(--accent); color:#000; border-color:var(--accent); font-weight:600; }
+  button:disabled { opacity:.5; cursor:default; }
+  input[type=text], input[type=password] { background:#121212; color:var(--text); border:1px solid #3a3a3a; border-radius:6px; padding:6px 8px; font:inherit; }
+  #banner { background:#3a2e00; color:#ffd866; padding:8px 16px; border-bottom:1px solid #5a4700; }
+  #banner code { background:#0005; padding:1px 4px; border-radius:3px; }
+  #layout { display:grid; grid-template-columns:280px 1fr; min-height:calc(100vh - 50px); }
+  aside { border-right:1px solid var(--line); padding:12px; }
+  #addForm { display:flex; gap:6px; margin-bottom:12px; }
+  #addForm input { flex:1; min-width:0; }
+  #channelList { list-style:none; margin:0; padding:0; }
+  #channelList li { display:flex; gap:8px; align-items:center; padding:6px; border-radius:6px; cursor:pointer; }
+  #channelList li:hover { background:#222; }
+  #channelList li.sel { background:#263850; }
+  #channelList img { width:32px; height:32px; border-radius:50%; }
+  #channelList .meta { flex:1; min-width:0; }
+  #channelList .name { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .bar { height:4px; background:#333; border-radius:2px; margin-top:3px; overflow:hidden; }
+  .bar > div { height:100%; background:var(--ok); }
+  .small { font-size:12px; color:var(--dim); }
+  main { padding:16px; min-width:0; }
+  .chanHead { display:flex; gap:12px; align-items:center; margin-bottom:12px; flex-wrap:wrap; }
+  .chanHead img { width:56px; height:56px; border-radius:50%; }
+  .chanHead h2 { margin:0; font-size:20px; }
+  .chanHead .grow { flex:1; min-width:200px; }
+  #playerWrap { position:relative; width:100%; max-width:1000px; aspect-ratio:16/9; background:#000; border-radius:8px; overflow:hidden; }
+  #playerWrap iframe, #player { position:absolute; inset:0; width:100%; height:100%; }
+  #playerMsg { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center; padding:20px; color:var(--dim); }
+  #nowPlaying { margin:8px 0 4px; font-weight:600; max-width:1000px; }
+  .controls { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:8px 0 16px; }
+  .controls label { color:var(--dim); display:flex; gap:4px; align-items:center; }
+  #videoList { list-style:none; margin:0; padding:0; max-width:1000px; }
+  #videoList li { display:grid; grid-template-columns:48px 120px 1fr auto; gap:10px; align-items:center; padding:6px; border-bottom:1px solid var(--line); }
+  #videoList li.watched { opacity:.5; }
+  #videoList li.current { background:#1d2b3b; opacity:1; }
+  #videoList .num { text-align:right; color:var(--dim); font-variant-numeric:tabular-nums; }
+  #videoList img { width:120px; aspect-ratio:16/9; object-fit:cover; border-radius:4px; cursor:pointer; background:#222; }
+  #videoList .title { cursor:pointer; }
+  #videoList .title:hover { color:var(--accent); }
+  #videoList .acts { display:flex; gap:6px; align-items:center; }
+  #videoList .acts button { padding:3px 7px; font-size:12px; }
+  dialog { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:10px; max-width:560px; }
+  dialog h3 { margin-top:0; }
+  dialog section { margin-bottom:16px; }
+  dialog p { color:var(--dim); margin:4px 0; }
+  #toast { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:#333; padding:10px 16px; border-radius:8px; display:none; max-width:90vw; z-index:10; }
+  .empty { color:var(--dim); max-width:640px; }
+  a { color:var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <h1>YouTube Watch List</h1>
+  <button id="settingsBtn">Settings</button>
+</header>
+<div id="banner" hidden>
+  Opened as a local file: embedded playback may fail (YouTube "Error 153") and your data is stored separately from the served version.
+  Run <code>serve.cmd</code> and open <a href="http://localhost:8765/">http://localhost:8765/</a> instead.
+</div>
+<div id="layout">
+  <aside>
+    <form id="addForm">
+      <input id="addInput" type="text" placeholder="@handle, channel URL or UC… id">
+      <button class="primary">Add</button>
+    </form>
+    <ul id="channelList"></ul>
+  </aside>
+  <main>
+    <div id="emptyView" class="empty">
+      <h2>Getting started</h2>
+      <ol>
+        <li>Open <b>Settings</b> and paste a YouTube Data API v3 key.</li>
+        <li>Add a channel on the left, e.g. <code>@twoodfrd</code> or a channel URL.</li>
+        <li>Optional: import your Google Takeout watch history (Settings) to tick off videos you've already seen.</li>
+        <li>Press <b>Continue</b>. Videos play oldest first and are marked watched when they finish.</li>
+      </ol>
+    </div>
+    <section id="channelView" hidden>
+      <div class="chanHead">
+        <img id="chanThumb" alt="">
+        <div class="grow">
+          <h2 id="chanTitle"></h2>
+          <div id="chanStats" class="small"></div>
+        </div>
+        <button id="refreshBtn" title="Fetch new uploads">Refresh</button>
+        <button id="removeBtn">Remove</button>
+      </div>
+      <div id="playerWrap"><div id="playerMsg">Press Continue to start watching.</div><div id="player"></div></div>
+      <div id="nowPlaying"></div>
+      <div class="controls">
+        <button id="prevBtn">◀ Previous</button>
+        <button id="continueBtn" class="primary">Continue</button>
+        <button id="nextBtn">Next ▶</button>
+        <button id="jumpBtn">Jump to current</button>
+        <label><input type="checkbox" id="hideWatched"> Hide watched</label>
+        <label><input type="checkbox" id="hideShort"> Hide short videos (≤ 3 min)</label>
+      </div>
+      <ol id="videoList"></ol>
+    </section>
+  </main>
+</div>
+
+<dialog id="settings">
+  <h3>Settings</h3>
+  <section>
+    <label>YouTube Data API v3 key<br>
+      <input id="apiKey" type="password" style="width:100%" autocomplete="off"></label>
+    <p>Get one at <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">Google Cloud Console</a>:
+      create a project, enable "YouTube Data API v3", then Credentials → Create API key. Restrict it to that API.
+      Free quota (10,000 units/day) is plenty: about 2 units per 50 videos fetched.</p>
+  </section>
+  <section>
+    <b>Import watch history (Google Takeout)</b>
+    <p>At <a href="https://takeout.google.com/" target="_blank" rel="noopener">takeout.google.com</a> pick only "YouTube and YouTube Music" → history.
+      Then choose <code>watch-history.json</code> or <code>.html</code> here. Any video found is marked watched.</p>
+    <input type="file" id="takeoutFile" accept=".json,.html,.htm">
+  </section>
+  <section>
+    <b>Backup</b>
+    <p>Progress lives in this browser's local storage. Export it now and then.</p>
+    <button id="exportBtn">Export backup</button>
+    <label><button id="importBtn" type="button">Import backup…</button></label>
+    <input type="file" id="importFile" accept=".json" hidden>
+  </section>
+  <form method="dialog" style="text-align:right"><button class="primary">Close</button></form>
+</dialog>
+
+<div id="toast"></div>
+
+<script id="helpers">
+/* Pure functions with no DOM or storage access; tests/helpers.test.mjs loads this block. */
+const SHORT_SECS = 180;
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const thumb = id => `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
+const ytUrl = (id, t) => `https://www.youtube.com/watch?v=${id}` + (t ? `&t=${t}s` : '');
+
+function parseDur(s) {
+  const m = /P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?/.exec(s || '');
+  if (!m) return 0;
+  return (+m[1] || 0) * 86400 + (+m[2] || 0) * 3600 + (+m[3] || 0) * 60 + (+m[4] || 0);
+}
+
+function fmtDur(sec) {
+  if (!sec) return '';
+  const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+  return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0');
+}
+
+/* Turns what the user typed into channels.list query parameters. */
+function parseChannelInput(s) {
+  s = s.trim();
+  let m;
+  if ((m = s.match(/(UC[\w-]{22})/))) return { id: m[1] };
+  if ((m = s.match(/@([^/?#\s]+)/))) return { forHandle: '@' + decodeURIComponent(m[1]) };
+  if ((m = s.match(/youtube\.com\/user\/([^/?#\s]+)/))) return { forUsername: m[1] };
+  if ((m = s.match(/youtube\.com\/c\/([^/?#\s]+)/))) return { forHandle: '@' + m[1] };
+  return { forHandle: '@' + s.replace(/^@/, '') };
+}
+
+const isShort = v => v.dur > 0 && v.dur <= SHORT_SECS;
+const visibleVideos = (videos, hideShort) => hideShort ? videos.filter(v => !isShort(v)) : videos;
+
+/* First unwatched video after afterId, wrapping round to the start of the list. */
+function findNextUnwatched(list, watched, afterId) {
+  const start = afterId ? list.findIndex(v => v.id === afterId) + 1 : 0;
+  return list.slice(start).find(v => !watched[v.id]) || list.find(v => !watched[v.id]);
+}
+
+/* Adds every video id linked in a Takeout watch-history file (HTML or JSON) to the set. */
+function addVideoIds(text, ids) {
+  for (const m of text.matchAll(/watch\?v(?:=|\\u003d)([\w-]{11})/g)) ids.add(m[1]);
+  return ids;
+}
+</script>
+<script>
+const $ = s => document.querySelector(s);
+const KEY = 'ytwl.v1';
+
+const state = Object.assign(
+  { apiKey: '', channels: {}, order: [], selected: null, hideWatched: false, hideShort: false },
+  JSON.parse(localStorage.getItem(KEY) || '{}'));
+
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(state)); }
+  catch (e) { toast('Could not save to local storage: ' + e.message); }
+}
+
+let toastTimer;
+function toast(msg, ms = 4000) {
+  const t = $('#toast'); t.textContent = msg; t.style.display = 'block';
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.style.display = 'none', ms);
+}
+
+/* ---------- YouTube Data API ---------- */
+async function api(path, params) {
+  if (!state.apiKey) throw new Error('Set your API key in Settings first.');
+  const url = new URL('https://www.googleapis.com/youtube/v3/' + path);
+  for (const [k, v] of Object.entries({ ...params, key: state.apiKey })) url.searchParams.set(k, v);
+  const r = await fetch(url);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error?.message || `${r.status} ${r.statusText}`);
+  return j;
+}
+
+async function fetchVideos(ch, progress) {
+  const found = [];
+  let pageToken = '';
+  do {
+    const j = await api('playlistItems', { part: 'snippet,contentDetails', playlistId: ch.uploads, maxResults: 50, ...(pageToken && { pageToken }) });
+    for (const it of j.items || []) {
+      const published = it.contentDetails.videoPublishedAt;
+      if (!published) continue; // private or deleted
+      found.push({ id: it.contentDetails.videoId, title: it.snippet.title, published, dur: 0 });
+    }
+    pageToken = j.nextPageToken || '';
+    progress(`Fetching video list… ${found.length}`);
+  } while (pageToken);
+
+  for (let i = 0; i < found.length; i += 50) {
+    const batch = found.slice(i, i + 50);
+    const j = await api('videos', { part: 'contentDetails', id: batch.map(v => v.id).join(','), maxResults: 50 });
+    const durs = Object.fromEntries((j.items || []).map(v => [v.id, parseDur(v.contentDetails.duration)]));
+    batch.forEach(v => v.dur = durs[v.id] || 0);
+    progress(`Fetching durations… ${Math.min(i + 50, found.length)}/${found.length}`);
+  }
+  found.sort((a, b) => a.published.localeCompare(b.published) || a.id.localeCompare(b.id));
+  ch.videos = found;
+  ch.refreshed = new Date().toISOString();
+}
+
+async function addChannel(input) {
+  const q = parseChannelInput(input);
+  const j = await api('channels', { part: 'snippet,contentDetails', ...q });
+  const c = j.items?.[0];
+  if (!c) throw new Error('Channel not found: ' + input);
+  if (state.channels[c.id]) { select(c.id); toast('Already added.'); return; }
+  const ch = {
+    id: c.id, title: c.snippet.title, thumb: c.snippet.thumbnails?.default?.url || '',
+    uploads: c.contentDetails.relatedPlaylists.uploads,
+    videos: [], watched: {}, pos: {}, current: null, refreshed: null,
+  };
+  state.channels[ch.id] = ch;
+  state.order.push(ch.id);
+  select(ch.id);
+  await refresh(ch);
+}
+
+async function refresh(ch) {
+  const btn = $('#refreshBtn'); btn.disabled = true;
+  try {
+    await fetchVideos(ch, msg => { if (state.selected === ch.id) $('#chanStats').textContent = msg; });
+    save();
+    toast(`${ch.title}: ${ch.videos.length} videos.`);
+  } catch (e) { toast('Error: ' + e.message, 8000); }
+  finally { btn.disabled = false; renderAll(); }
+}
+
+/* ---------- Sequence helpers ---------- */
+const sel = () => state.channels[state.selected];
+const seq = ch => visibleVideos(ch.videos, state.hideShort);
+const nextUnwatched = (ch, afterId) => findNextUnwatched(seq(ch), ch.watched, afterId);
+
+function setWatched(ch, id, on) {
+  if (on) { ch.watched[id] = Date.now(); delete ch.pos[id]; } else delete ch.watched[id];
+}
+
+/* ---------- Player ---------- */
+let player = null, apiReady = false, pending = null;
+let playing = null; // { ch: channelId, id: videoId }
+
+window.onYouTubeIframeAPIReady = () => { apiReady = true; if (pending) { const p = pending; pending = null; play(p.ch, p.id); } };
+
+function play(chId, id) {
+  const ch = state.channels[chId];
+  const v = ch.videos.find(x => x.id === id);
+  if (!v) return;
+  ch.current = id; playing = { ch: chId, id }; save();
+  let start = ch.pos[id] || 0;
+  if (v.dur && start > v.dur - 15) start = 0;
+  if (!apiReady) { pending = { ch: chId, id }; return; }
+  $('#playerMsg').textContent = '';
+  if (!player) {
+    const vars = { autoplay: 1, rel: 0, playsinline: 1, start };
+    if (location.protocol.startsWith('http')) vars.origin = location.origin;
+    player = new YT.Player('player', { videoId: id, playerVars: vars, events: { onStateChange: onState, onError } });
+  } else {
+    player.loadVideoById({ videoId: id, startSeconds: start });
+  }
+  renderNowPlaying(); renderList(); renderChannels();
+  scrollToCurrent();
+}
+
+function onState(e) {
+  if (e.data === YT.PlayerState.ENDED && playing) {
+    const ch = state.channels[playing.ch];
+    if (!ch) return;
+    setWatched(ch, playing.id, true); save();
+    const nxt = nextUnwatched(ch, playing.id);
+    if (nxt && !ch.watched[nxt.id]) play(ch.id, nxt.id);
+    else { toast('All caught up on ' + ch.title + '!'); renderAll(); }
+  }
+}
+
+function onError(e) {
+  const id = playing?.id;
+  const why = { 2: 'invalid video id', 5: 'HTML5 player error', 100: 'video removed or private', 101: 'embedding disabled by owner', 150: 'embedding disabled by owner', 153: 'player configuration error (serve the page over http://localhost)' }[e.data] || 'error ' + e.data;
+  $('#playerMsg').innerHTML = `Can't play here: ${esc(why)}.<br><a href="${ytUrl(id)}" target="_blank" rel="noopener">Open on YouTube</a>`;
+  toast('Playback error: ' + why, 8000);
+}
+
+setInterval(() => {
+  if (!player || !playing || typeof player.getPlayerState !== 'function') return;
+  if (player.getPlayerState() !== YT.PlayerState.PLAYING) return;
+  const ch = state.channels[playing.ch];
+  if (!ch) return;
+  ch.pos[playing.id] = Math.floor(player.getCurrentTime());
+  save();
+}, 5000);
+
+function stopIfOtherChannel() {
+  if (player && playing && playing.ch !== state.selected && typeof player.pauseVideo === 'function') player.pauseVideo();
+}
+
+/* ---------- Rendering ---------- */
+function select(id) {
+  state.selected = id; save();
+  stopIfOtherChannel();
+  renderAll();
+  scrollToCurrent();
+}
+
+function renderAll() { renderChannels(); renderChannel(); }
+
+function renderChannels() {
+  $('#channelList').innerHTML = state.order.map(id => {
+    const ch = state.channels[id];
+    const list = seq(ch), done = list.filter(v => ch.watched[v.id]).length;
+    const pct = list.length ? (100 * done / list.length) : 0;
+    return `<li data-id="${id}" class="${id === state.selected ? 'sel' : ''}">
+      <img src="${esc(ch.thumb)}" alt="">
+      <div class="meta"><div class="name">${esc(ch.title)}</div>
+        <div class="small">${done} / ${list.length} watched</div>
+        <div class="bar"><div style="width:${pct}%"></div></div></div></li>`;
+  }).join('');
+}
+
+function renderChannel() {
+  const ch = sel();
+  $('#emptyView').hidden = !!ch;
+  $('#channelView').hidden = !ch;
+  if (!ch) return;
+  $('#chanThumb').src = ch.thumb;
+  $('#chanTitle').textContent = ch.title;
+  const list = seq(ch), done = list.filter(v => ch.watched[v.id]).length;
+  $('#chanStats').textContent = `${done} of ${list.length} watched` +
+    (ch.refreshed ? ` · list updated ${new Date(ch.refreshed).toLocaleString()}` : '');
+  $('#hideWatched').checked = state.hideWatched;
+  $('#hideShort').checked = state.hideShort;
+  renderNowPlaying();
+  renderList();
+}
+
+function renderNowPlaying() {
+  const ch = sel();
+  const target = playing && playing.ch === ch?.id ? playing.id : ch?.current;
+  const v = ch?.videos.find(x => x.id === target);
+  $('#nowPlaying').innerHTML = v
+    ? `${playing && playing.ch === ch.id ? 'Now playing' : 'Up to'}: #${ch.videos.indexOf(v) + 1} ${esc(v.title)} <a class="small" href="${ytUrl(v.id, ch.pos[v.id])}" target="_blank" rel="noopener">open on YouTube</a>`
+    : '';
+}
+
+function rowHtml(ch, v, n) {
+  const w = !!ch.watched[v.id], cur = v.id === ch.current;
+  const date = new Date(v.published).toLocaleDateString();
+  const pos = ch.pos[v.id] ? ` · stopped at ${fmtDur(ch.pos[v.id])}` : '';
+  return `<li data-id="${v.id}" class="${w ? 'watched' : ''} ${cur ? 'current' : ''}">
+    <span class="num">#${n}</span>
+    <img loading="lazy" src="${thumb(v.id)}" data-act="play" alt="">
+    <div><div class="title" data-act="play">${esc(v.title)}</div>
+      <div class="small">${date} · ${fmtDur(v.dur)}${pos}</div></div>
+    <div class="acts">
+      <label class="small"><input type="checkbox" data-act="toggle" ${w ? 'checked' : ''}> watched</label>
+      <button data-act="upto" title="Mark this and every earlier video as watched">✓ up to here</button>
+    </div></li>`;
+}
+
+function renderList() {
+  const ch = sel();
+  if (!ch) return;
+  const idx = new Map(ch.videos.map((v, i) => [v.id, i + 1]));
+  let list = seq(ch);
+  if (state.hideWatched) list = list.filter(v => !ch.watched[v.id] || v.id === ch.current);
+  $('#videoList').innerHTML = list.length
+    ? list.map(v => rowHtml(ch, v, idx.get(v.id))).join('')
+    : `<li class="small" style="display:block">${ch.videos.length ? 'Nothing to show.' : 'No videos yet. Try Refresh.'}</li>`;
+}
+
+function scrollToCurrent() {
+  const ch = sel();
+  if (!ch?.current) return;
+  document.querySelector(`#videoList li[data-id="${ch.current}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+}
+
+/* ---------- Events ---------- */
+$('#addForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const v = $('#addInput').value.trim();
+  if (!v) return;
+  try { await addChannel(v); $('#addInput').value = ''; }
+  catch (err) { toast('Error: ' + err.message, 8000); }
+});
+
+$('#channelList').addEventListener('click', e => {
+  const li = e.target.closest('li[data-id]');
+  if (li) select(li.dataset.id);
+});
+
+$('#videoList').addEventListener('click', e => {
+  const act = e.target.dataset.act;
+  const li = e.target.closest('li[data-id]');
+  if (!act || !li) return;
+  const ch = sel(), id = li.dataset.id;
+  if (act === 'play') play(ch.id, id);
+  else if (act === 'toggle') { setWatched(ch, id, e.target.checked); save(); renderAll(); }
+  else if (act === 'upto') {
+    const i = ch.videos.findIndex(v => v.id === id);
+    if (!confirm(`Mark videos #1 to #${i + 1} as watched?`)) return;
+    ch.videos.slice(0, i + 1).forEach(v => { if (!ch.watched[v.id]) setWatched(ch, v.id, true); });
+    ch.current = id; save(); renderAll();
+  }
+});
+
+$('#continueBtn').addEventListener('click', () => {
+  const ch = sel();
+  const target = (ch.current && !ch.watched[ch.current]) ? ch.current : nextUnwatched(ch, ch.current)?.id;
+  if (target && !ch.watched[target]) play(ch.id, target);
+  else toast('Nothing unwatched. All caught up!');
+});
+
+function step(dir) {
+  const ch = sel(), list = seq(ch);
+  const i = list.findIndex(v => v.id === ch.current);
+  const v = list[i + dir] || (i < 0 ? list[0] : null);
+  if (v) play(ch.id, v.id);
+}
+$('#prevBtn').addEventListener('click', () => step(-1));
+$('#nextBtn').addEventListener('click', () => step(1));
+$('#jumpBtn').addEventListener('click', scrollToCurrent);
+$('#refreshBtn').addEventListener('click', () => refresh(sel()));
+$('#removeBtn').addEventListener('click', () => {
+  const ch = sel();
+  if (!confirm(`Remove ${ch.title} and its watch progress?`)) return;
+  delete state.channels[ch.id];
+  state.order = state.order.filter(x => x !== ch.id);
+  state.selected = state.order[0] || null;
+  save(); renderAll();
+});
+$('#hideWatched').addEventListener('change', e => { state.hideWatched = e.target.checked; save(); renderList(); });
+$('#hideShort').addEventListener('change', e => { state.hideShort = e.target.checked; save(); renderAll(); });
+
+/* Settings */
+$('#settingsBtn').addEventListener('click', () => { $('#apiKey').value = state.apiKey; $('#settings').showModal(); });
+$('#apiKey').addEventListener('change', e => { state.apiKey = e.target.value.trim(); save(); toast('API key saved.'); });
+
+$('#takeoutFile').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const ids = new Set();
+  try {
+    // Read in chunks: Takeout history files can be hundreds of MB.
+    const CHUNK = 8 * 1024 * 1024;
+    let tail = '';
+    for (let off = 0; off < f.size; off += CHUNK) {
+      const text = tail + await f.slice(off, off + CHUNK).text();
+      addVideoIds(text, ids);
+      tail = text.slice(-40); // a link split across chunks is caught next time
+      toast(`Reading history… ${Math.min(100, Math.round(100 * (off + CHUNK) / f.size))}%`, 60000);
+    }
+  } catch (err) {
+    e.target.value = '';
+    toast(`Couldn't read the file (${err.name}). If it was still being extracted or changed after you picked it, wait until it's finished and pick it again.`, 12000);
+    return;
+  }
+  let marked = 0;
+  for (const ch of Object.values(state.channels))
+    for (const v of ch.videos)
+      if (ids.has(v.id) && !ch.watched[v.id]) { setWatched(ch, v.id, true); marked++; }
+  save(); renderAll(); e.target.value = '';
+  toast(`Found ${ids.size} videos in your history; marked ${marked} as watched across your channels.`, 8000);
+});
+
+$('#exportBtn').addEventListener('click', () => {
+  const { apiKey, ...data } = state;
+  const blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `watchlist-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click(); URL.revokeObjectURL(a.href);
+});
+$('#importBtn').addEventListener('click', () => $('#importFile').click());
+$('#importFile').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const data = JSON.parse(await f.text());
+    for (const id of data.order || []) {
+      const inc = data.channels[id], cur = state.channels[id];
+      if (!inc) continue;
+      if (!cur) { state.channels[id] = inc; state.order.push(id); continue; }
+      Object.assign(cur.watched, inc.watched);
+      cur.pos = { ...inc.pos, ...cur.pos };
+      if (inc.videos?.length > cur.videos.length) cur.videos = inc.videos;
+      cur.current ||= inc.current;
+    }
+    if (!state.selected) state.selected = state.order[0] || null;
+    save(); renderAll(); toast('Backup merged.');
+  } catch (err) { toast('Import failed: ' + err.message, 8000); }
+  e.target.value = '';
+});
+
+/* Boot */
+if (location.protocol === 'file:') $('#banner').hidden = false;
+renderAll();
+if (!state.apiKey) setTimeout(() => $('#settingsBtn').click(), 300);
+const s = document.createElement('script');
+s.src = 'https://www.youtube.com/iframe_api';
+document.head.appendChild(s);
+</script>
+</body>
+</html>
