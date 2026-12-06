@@ -108,6 +108,7 @@
         <button id="jumpBtn">Jump to current</button>
         <label><input type="checkbox" id="hideWatched"> Hide watched</label>
         <label><input type="checkbox" id="hideShort"> Hide short videos (≤ 3 min)</label>
+        <label><input type="checkbox" id="autoPlayNext"> Auto-play next</label>
       </div>
       <ol id="videoList"></ol>
     </section>
@@ -192,7 +193,7 @@ const $ = s => document.querySelector(s);
 const KEY = 'ytwl.v1';
 
 const state = Object.assign(
-  { apiKey: '', channels: {}, order: [], selected: null, hideWatched: false, hideShort: false },
+  { apiKey: '', channels: {}, order: [], selected: null, hideWatched: false, hideShort: false, autoPlayNext: true },
   JSON.parse(localStorage.getItem(KEY) || '{}'));
 
 function save() {
@@ -309,10 +310,17 @@ function onState(e) {
   if (e.data === YT.PlayerState.ENDED && playing) {
     const ch = state.channels[playing.ch];
     if (!ch) return;
-    setWatched(ch, playing.id, true); save();
+    setWatched(ch, playing.id, true);
     const nxt = nextUnwatched(ch, playing.id);
-    if (nxt && !ch.watched[nxt.id]) play(ch.id, nxt.id);
-    else { toast('All caught up on ' + ch.title + '!'); renderAll(); }
+    if (!nxt) { save(); toast('All caught up on ' + ch.title + '!'); renderAll(); return; }
+    if (state.autoPlayNext) { save(); play(ch.id, nxt.id); return; }
+    // Not auto-playing: move "up to" forward and clear the player state so the
+    // header reads "Up to: <next>" instead of "Now playing: <finished video>".
+    ch.current = nxt.id;
+    playing = null;
+    save();
+    renderAll();
+    scrollToCurrent();
   }
 }
 
@@ -371,6 +379,7 @@ function renderChannel() {
     (ch.refreshed ? ` · list updated ${new Date(ch.refreshed).toLocaleString()}` : '');
   $('#hideWatched').checked = state.hideWatched;
   $('#hideShort').checked = state.hideShort;
+  $('#autoPlayNext').checked = state.autoPlayNext;
   renderNowPlaying();
   renderList();
 }
@@ -472,6 +481,7 @@ $('#removeBtn').addEventListener('click', () => {
 });
 $('#hideWatched').addEventListener('change', e => { state.hideWatched = e.target.checked; save(); renderList(); });
 $('#hideShort').addEventListener('change', e => { state.hideShort = e.target.checked; save(); renderAll(); });
+$('#autoPlayNext').addEventListener('change', e => { state.autoPlayNext = e.target.checked; save(); });
 
 /* Settings */
 $('#settingsBtn').addEventListener('click', () => { $('#apiKey').value = state.apiKey; $('#settings').showModal(); });

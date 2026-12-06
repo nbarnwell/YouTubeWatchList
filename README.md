@@ -8,7 +8,7 @@ It fetches every upload from the channels you add, plays them in order with YouT
 
 - Add channels by `@handle`, channel URL or `UC…` channel id.
 - Every upload, numbered from #1 (the oldest).
-- **Continue** plays the next unwatched video, and the next one starts automatically when a video ends.
+- **Continue** plays the next unwatched video. By default the next one starts automatically when a video ends; untick **Auto-play next** to stop after each video.
 - Resumes part-way through a video.
 - **✓ up to here** marks a video and everything before it as watched.
 - Import your **Google Takeout** watch history to tick off videos you've already seen.
